@@ -273,7 +273,7 @@ var CURRENT_USER = null;
 var S={boveda:{},clientes:{},cobros:{},recibos:{},anticipos:{},avances:{},config:{},catObl:{},usuarios:{},ready:false,kind:'…'};
 var loaded={};
 var now=new Date();
-var UI={ ay:new Date().getFullYear(), tab:'panel', ctype:'M', cper:null, q_cli:'', q_ctrl:'', q_anual:'', fgr:'todos', ordenAnual:'alfabetico', q_cobros:'', fgr_cobros:'todos' };
+var UI={ ay:new Date().getFullYear(), tab:'panel', ctype:'M', cper:null, q_cli:'', q_ctrl:'', q_anual:'', fgr:'todos', ordenAnual:'alfabetico', q_cobros:'', fgr_cobros:'todos', fcobros:'pendientes' };
 var CLIENTE_FICHA={id:'',tab:'resumen'};
 
 function getOblList(){
@@ -373,7 +373,7 @@ function matchesQ(c, qTerm){
   return (c.nombre||'').toLowerCase().includes(q)||(c.ruc||'').includes(q)||(c.celular||'').includes(q)||(c.grupo||'').toLowerCase().includes(q);
 }
 function clientesList(){ return Object.entries(S.clientes).map(function(pair){ return Object.assign({},pair[1],{id:pair[0]}); }).sort(function(a,b){ return (a.nombre||'').localeCompare(b.nombre||'','es'); }); }
-function gruposList(){ var set=new Set(clientesList().map(function(c){ return (c.grupo||'').trim(); }).filter(Boolean)); return Array.from(set).sort(function(a,b){ return a.localeCompare(b,'es'); }); }
+function gruposList(){ var set=new Set(clientesList().filter(function(c){ return canAccessClient(c.id); }).map(function(c){ return (c.grupo||'').trim(); }).filter(Boolean)); return Array.from(set).sort(function(a,b){ return a.localeCompare(b,'es'); }); }
 function tagsCli(c){
   return (c.activo===false?'<span class="chip warn">⏸ Suspendido</span> ':'')+
          (c.grupo?'<span class="chip info">🏢 '+esc(c.grupo)+'</span> ':'')+
@@ -391,7 +391,13 @@ function grpSelectCobros(){
     gruposList().map(function(g){ return '<option value="'+esc(g)+'" '+(UI.fgr_cobros===g?'selected':'')+'>🏢 '+esc(g)+'</option>'; }).join('')+'</select>';
 }
 function searchInput(fieldKey, valStr){ return '<input type="text" id="src_'+fieldKey+'" placeholder="🔍 Buscar cliente, RUC o celular…" value="'+esc(valStr)+'" data-f="'+fieldKey+'" style="min-width:200px">'; }
-function activos(){ return clientesList().filter(function(c){ return c.activo!==false; }); }
+function canAccessClient(clienteId){
+  if(!CURRENT_USER) return false;
+  if(CURRENT_USER.rol==='ADMIN') return true;
+  if(!Array.isArray(CURRENT_USER.clientesIds)) return true;
+  return CURRENT_USER.clientesIds.includes(clienteId);
+}
+function activos(){ return clientesList().filter(function(c){ return c.activo!==false && canAccessClient(c.id); }); }
 function cobrosList(){ return Object.entries(S.cobros||{}).map(function(pair){ return Object.assign({},pair[1],{id:pair[0]}); }); }
 function recibosList(){ return Object.entries(S.recibos||{}).map(function(pair){ return Object.assign({},pair[1],{id:pair[0]}); }); }
 function usuariosList(){ return Object.entries(S.usuarios||{}).map(function(pair){ return Object.assign({},pair[1],{id:pair[0]}); }); }
@@ -786,7 +792,11 @@ function vCatObl(){
 }
 
 function vCobros(){
-  var rawList = cobrosList().filter(function(x){ return !x.anulado; });
+  var rawList = cobrosList().filter(function(x){
+    if(x.anulado) return false;
+    var calc=cobroCalc(x);
+    return UI.fcobros==='todas' || calc.est==='pendiente' || calc.est==='parcial';
+  });
   var porCliente = {};
 
   rawList.forEach(function(x){
@@ -809,6 +819,10 @@ function vCobros(){
   return '<div class="bar">'+
     '<button class="btn pri" data-a="nuevoCobro">+ Crear Cuenta por Cobrar</button>'+
     '<button class="btn" data-a="nuevoAnticipo">💵 Registrar Anticipo</button>'+
+    '<div class="seg">'+
+      '<button class="'+(UI.fcobros==='pendientes'?'on':'')+'" data-a="fcobros" data-k="pendientes">Pendientes</button>'+
+      '<button class="'+(UI.fcobros==='todas'?'on':'')+'" data-a="fcobros" data-k="todas">Todas / Revisión</button>'+
+    '</div>'+
     grpSelectCobros()+
     searchInput('q_cobros', UI.q_cobros)+
   '</div>'+
@@ -852,7 +866,7 @@ function vCobros(){
 }
 
 function vClientes(){
-  var L=clientesList().filter(function(c){ return matchesQ(c, UI.q_cli); });
+  var L=clientesList().filter(function(c){ return canAccessClient(c.id) && matchesQ(c, UI.q_cli); });
   var isAdmin = CURRENT_USER.rol === 'ADMIN';
   return '<div class="bar">'+(isAdmin?'<button class="btn pri" data-a="nuevoCliente">+ Nuevo cliente</button><button class="btn danger" data-a="clearClientObligations">⏸ Dejar todos sin obligaciones</button>':'')+ searchInput('q_cli', UI.q_cli)+'</div>'+
   '<p class="sm">Abre la ficha de cada cliente para revisar sus datos, obligaciones y claves.</p>'+
@@ -874,6 +888,7 @@ function vClientes(){
 function renderClientProfile(id,tab){
   var c=S.clientes[id];
   if(!c){ CLIENTE_FICHA.id=''; closeModal(); toast('No se encontró el cliente'); return; }
+  if(!canAccessClient(id)){ CLIENTE_FICHA.id=''; closeModal(); toast('No tienes acceso a este cliente'); return; }
   CLIENTE_FICHA.id=id; CLIENTE_FICHA.tab=tab||'resumen';
   var obl=getOblList();
   var selected=obl.filter(function(o){return clientObligationEnabled(c,o);}).length;
@@ -948,11 +963,12 @@ function vUsuarios(){
   return '<div class="bar"><button class="btn pri" data-a="nuevoUsuario">+ Nuevo Usuario</button></div>'+
   '<div class="card">'+
     '<b>👤 Usuarios del Sistema y Roles</b>'+
-    '<p class="sm" style="margin-bottom:12px">Los usuarios con rol <b>ADMIN</b> tienen acceso completo. Los usuarios <b>OPERADOR</b> solo pueden ver y gestionar el control de obligaciones.</p>'+
+    '<p class="sm" style="margin-bottom:12px">Los usuarios con rol <b>ADMIN</b> tienen acceso completo. Los usuarios <b>OPERADOR</b> solo pueden ver los clientes asignados y gestionar sus obligaciones.</p>'+
     '<div class="tablewrap"><table style="min-width:600px">'+
-      '<thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Acciones</th></tr></thead>'+
+      '<thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Acceso</th><th>Acciones</th></tr></thead>'+
       '<tbody>'+users.map(function(u){
-        return '<tr><td><b>'+esc(u.username)+'</b></td><td>'+esc(u.nombre)+'</td><td><span class="chip '+(u.rol==='ADMIN'?'ok':'info')+'">'+esc(u.rol)+'</span></td>'+
+        var acceso=u.rol==='ADMIN'?'Todos los clientes':(Array.isArray(u.clientesIds)?u.clientesIds.length+' cliente(s)':'Todos (config. anterior)');
+        return '<tr><td><b>'+esc(u.username)+'</b></td><td>'+esc(u.nombre)+'</td><td><span class="chip '+(u.rol==='ADMIN'?'ok':'info')+'">'+esc(u.rol)+'</span></td><td>'+esc(acceso)+'</td>'+
           '<td><button class="btn sm" data-a="editUsuario" data-id="'+u.id+'">Editar</button> '+(u.username!=='admin'?'<button class="btn sm danger" data-a="delUsuario" data-id="'+u.id+'">Eliminar</button>':'')+'</td></tr>';
       }).join('')+'</tbody></table></div></div>';
 }
@@ -975,13 +991,22 @@ function closeModal(){ $('#modal').innerHTML=''; }
 function val(id){ var e=document.getElementById(id); return e?e.value:''; }
 
 function modalUsuario(id){
-  var u = id ? S.usuarios[id] : {username:'', nombre:'', pass:'', rol:'OPERADOR'};
+  var u = id ? S.usuarios[id] : {username:'', nombre:'', pass:'', rol:'OPERADOR', clientesIds:[]};
+  var clientesAsignados = Array.isArray(u.clientesIds) ? u.clientesIds : [];
+  var disponibles = clientesList();
   openModal('<h2>'+(id?'Editar':'Nuevo')+' Usuario</h2>'+
   '<div class="fgrid">'+
     '<div><label>Usuario (Username)<input id="mu_user" value="'+esc(u.username)+'" '+(id&&u.username==='admin'?'readonly':'')+'></label></div>'+
     '<div><label>Nombre Completo<input id="mu_nombre" value="'+esc(u.nombre)+'"></label></div>'+
     '<div><label>Contraseña<input id="mu_pass" type="password" value="'+esc(u.pass)+'"></label></div>'+
     '<div><label>Rol<select id="mu_rol"><option value="ADMIN" '+(u.rol==='ADMIN'?'selected':'')+'>Administrador</option><option value="OPERADOR" '+(u.rol==='OPERADOR'?'selected':'')+'>Operador (Limitado)</option></select></label></div>'+
+    '<div class="full"><label>Clientes con acceso</label><div class="ob-grid">'+
+      disponibles.map(function(c){
+        var checked=clientesAsignados.includes(c.id)?'checked':'';
+        return '<label class="ob-item"><input type="checkbox" class="chk-user-client" data-cid="'+c.id+'" '+checked+'> '+esc(c.nombre)+'</label>';
+      }).join('')+
+      (disponibles.length?'':'<span class="sm">No hay clientes registrados.</span>')+
+    '</div><div class="sm" style="margin-top:6px">Los operadores solo podrán ver los clientes seleccionados. Los administradores tienen acceso completo.</div></div>'+
   '</div>'+
   '<div class="actions"><button class="btn" data-a="close">Cancelar</button><button class="btn pri" data-a="saveUsuario" data-id="'+(id||'')+'">Guardar</button></div>');
 }
@@ -1207,6 +1232,7 @@ function imprimirReciboMultiple(rid){
 /* ============ EVENTOS Y ACCIONES ============ */
 var ACT={
   tab:function(d){UI.tab=d.k; render(); document.querySelector('.sidebar').classList.remove('open'); document.querySelector('.overlay').classList.remove('open');},
+  fcobros:function(d){UI.fcobros=d.k==='todas'?'todas':'pendientes'; render();},
   ctype:function(d){UI.ctype=d.k; UI.cper=defaultPeriod(d.k); render();},
   ayShift:function(d){UI.ay+=+d.dir; render();},
   loginUser:function(){
@@ -1242,8 +1268,11 @@ var ACT={
   saveUsuario:async function(d){
     var user = val('mu_user').trim(), nombre = val('mu_nombre').trim(), pass = val('mu_pass').trim(), rol = val('mu_rol');
     if(!user || !nombre || !pass){ toast('Completa todos los campos'); return; }
+    var clientesIds=[];
+    document.querySelectorAll('.chk-user-client:checked').forEach(function(input){ clientesIds.push(input.dataset.cid); });
+    if(rol==='OPERADOR' && clientesIds.length===0){ toast('Selecciona al menos un cliente para el operador'); return; }
     var newId = d.id || ('usr_' + uid());
-    await Store.put('usuarios', newId, {username: user, nombre: nombre, pass: pass, rol: rol});
+    await Store.put('usuarios', newId, {username: user, nombre: nombre, pass: pass, rol: rol, clientesIds: rol==='ADMIN'?[]:clientesIds});
     closeModal(); toast('Usuario guardado');
   },
   reloadApp:function(){location.reload();},
