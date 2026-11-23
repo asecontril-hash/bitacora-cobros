@@ -375,10 +375,11 @@ function matchesQ(c, qTerm){
 function clientesList(){ return Object.entries(S.clientes).map(function(pair){ return Object.assign({},pair[1],{id:pair[0]}); }).sort(function(a,b){ return (a.nombre||'').localeCompare(b.nombre||'','es'); }); }
 function gruposList(){ var set=new Set(clientesList().filter(function(c){ return canAccessClient(c.id); }).map(function(c){ return (c.grupo||'').trim(); }).filter(Boolean)); return Array.from(set).sort(function(a,b){ return a.localeCompare(b,'es'); }); }
 function tagsCli(c){
+  var cobroActual=cobroInfo(c,todayStr());
   return (c.activo===false?'<span class="chip warn">⏸ Suspendido</span> ':'')+
          (c.grupo?'<span class="chip info">🏢 '+esc(c.grupo)+'</span> ':'')+
          (c.celular?'<span class="chip info">📱 '+esc(c.celular)+'</span> ':'')+
-         (c.cobra===false?'<span class="chip mut">Gratuito</span> ':'<span class="chip ok">$'+(c.tarifa||0)+'</span> ')+
+         (!cobroActual.cobra?'<span class="chip mut">Gratuito</span> ':'<span class="chip ok">$'+(cobroActual.tarifa||0)+'</span> ')+
          (c.doc==='factura'?'<span class="chip info">Factura</span>':'<span class="chip mut">Recibo</span>');
 }
 function inGrp(c){ return UI.fgr==='todos'||(UI.fgr==='__sin'?!((c.grupo||'').trim()):(c.grupo||'').trim()===UI.fgr); }
@@ -440,6 +441,18 @@ function cobroCalc(x){
   var saldo=Math.max(0,+(monto-pagado).toFixed(2));
   var est=x.anulado?'anulado':pagado>=monto&&monto>0?'pagado':pagado>0?'parcial':'pendiente';
   return {pagado:pagado, saldo:saldo, est:est};
+}
+function cobroInfo(c, fechaStr){
+  var fecha=fechaStr||todayStr();
+  var historial=Array.isArray(c&&c.tarifaHistorial)?c.tarifaHistorial:[];
+  var vigente=historial.filter(function(h){
+    if(!h.desde) return false;
+    return h.desde<=fecha && (!h.hasta||fecha<=h.hasta);
+  }).sort(function(a,b){ return String(b.desde||'').localeCompare(String(a.desde||'')); })[0];
+  if(vigente){
+    return {cobra:vigente.cobra!==false, tarifa:+vigente.tarifa||0, desde:vigente.desde, hasta:vigente.hasta||''};
+  }
+  return {cobra:!c||c.cobra!==false, tarifa:+(c&&c.tarifa)||0, desde:c&&c.cobroDesde||'', hasta:c&&c.cobroHasta||''};
 }
 function anticiposList(){ return Object.entries(S.anticipos||{}).map(function(pair){ return Object.assign({},pair[1],{id:pair[0]}); }); }
 function anticipoDisponible(x){
@@ -875,8 +888,9 @@ function vClientes(){
     '<thead><tr><th>Cliente</th><th>RUC</th><th>Celular</th><th>Tipo</th><th>Cobro</th><th>Estado</th><th>Acciones</th></tr></thead>'+
     '<tbody>'+L.map(function(c){
       var isAct = c.activo !== false;
+      var cobroActual=cobroInfo(c,todayStr());
       return '<tr><td><div class="nm">'+esc(c.nombre)+'</div>'+tagsCli(c)+'</td><td>'+esc(c.ruc)+'</td><td><b>'+(esc(c.celular)||'—')+'</b></td><td>'+esc(c.tipo)+'</td>'+
-        '<td><b>'+(c.cobra!==false?money(c.tarifa||0):'No aplica')+'</b></td>'+
+        '<td><b>'+(!cobroActual.cobra?'No aplica':money(cobroActual.tarifa||0))+'</b></td>'+
         '<td>'+(isAct ? '<span class="chip ok">Activo</span>' : '<span class="chip warn">⏸ Suspendido</span>')+'</td>'+
         '<td><button class="btn sm pri" data-a="openClientProfile" data-id="'+c.id+'">Ficha</button> '+
         (isAdmin ? '<button class="btn sm" data-a="editCliente" data-id="'+c.id+'">Editar</button> <button class="btn sm '+(isAct?'danger':'pri')+'" data-a="toggleSuspend" data-id="'+c.id+'">'+(isAct?'⏸ Suspender':'▶ Activar')+'</button>' : '')+
@@ -891,6 +905,7 @@ function renderClientProfile(id,tab){
   if(!canAccessClient(id)){ CLIENTE_FICHA.id=''; closeModal(); toast('No tienes acceso a este cliente'); return; }
   CLIENTE_FICHA.id=id; CLIENTE_FICHA.tab=tab||'resumen';
   var obl=getOblList();
+  var cobroActual=cobroInfo(c,todayStr());
   var selected=obl.filter(function(o){return clientObligationEnabled(c,o);}).length;
   var nav=[['resumen','Resumen'],['obligaciones','Obligaciones'],['claves','Claves']];
   var content='';
@@ -903,10 +918,16 @@ function renderClientProfile(id,tab){
       '<div><span>Tipo</span><strong>'+esc(c.tipo||'—')+'</strong></div>'+
       '<div><span>Grupo</span><strong>'+esc(c.grupo||'Sin grupo')+'</strong></div>'+
       '<div><span>Estado</span><strong>'+(c.activo===false?'Suspendido':'Activo')+'</strong></div>'+
-      '<div><span>Cobro</span><strong>'+(c.cobra!==false?money(c.tarifa||0):'No aplica')+'</strong></div>'+
+      '<div><span>Cobro vigente</span><strong>'+(!cobroActual.cobra?'No aplica':money(cobroActual.tarifa||0))+(cobroActual.hasta?' · hasta '+fmtDate(cobroActual.hasta):'')+'</strong></div>'+
       '<div><span>Obligaciones asignadas</span><strong>'+selected+' / '+obl.length+'</strong></div>'+
       '<div><span>Claves guardadas</span><strong>'+(VAULT.key?getClientCredentialEntries(id).length:(S.boveda.items?'Bloqueadas':'0'))+'</strong></div>'+
-      '</div>'+(isAdmin?'<div class="actions"><button class="btn" data-a="editCliente" data-id="'+id+'">Editar datos generales</button></div>':'');
+      '</div>'+
+      (Array.isArray(c.tarifaHistorial)&&c.tarifaHistorial.length?
+        '<div class="card" style="margin-top:12px"><b>Historial de cobro</b><div class="tablewrap"><table style="min-width:520px;margin-top:8px"><thead><tr><th>Desde</th><th>Hasta</th><th>Cobro</th><th>Tarifa</th></tr></thead><tbody>'+
+        c.tarifaHistorial.slice().sort(function(a,b){return String(b.desde||'').localeCompare(String(a.desde||''));}).map(function(h){
+          return '<tr><td>'+fmtDate(h.desde)+'</td><td>'+ (h.hasta?fmtDate(h.hasta):'Indefinido')+'</td><td>'+ (h.cobra===false?'No':'Sí')+'</td><td>'+ (h.cobra===false?'—':money(+h.tarifa||0))+'</td></tr>';
+        }).join('')+'</tbody></table></div></div>':'')+
+      (isAdmin?'<div class="actions"><button class="btn" data-a="editCliente" data-id="'+id+'">Editar datos generales</button></div>':'');
   }else if(CLIENTE_FICHA.tab==='obligaciones'){
     var byFreq={P:[],S:[],A:[]};
     obl.forEach(function(o){(byFreq[o.f]||byFreq.A).push(o);});
@@ -1030,6 +1051,7 @@ function modalNotifCobro(cid){
 
 function modalCliente(id){
   var c = id ? S.clientes[id] : {nombre:'',ruc:'',celular:'',tipo:'PERSONA NATURAL',contabilidad:false,cobra:true,tarifa:0,cobroFreq:'M',doc:'recibo',grupo:'',obl:{},activo:true};
+  var cobroActual=cobroInfo(c,todayStr());
   var cat = getOblList();
   var mens = cat.filter(function(o){ return o.f === 'P'; }); var sem = cat.filter(function(o){ return o.f === 'S'; }); var anu = cat.filter(function(o){ return o.f === 'A'; });
   var renderObGroup = function(items){ return items.map(function(o){ var checked = (id?clientObligationEnabled(c,o):false) ? 'checked' : ''; return '<label class="ob-item"><input type="checkbox" class="chk-obl" data-k="'+o.k+'" '+checked+'> '+esc(o.n)+'</label>'; }).join(''); };
@@ -1042,8 +1064,10 @@ function modalCliente(id){
     '<div><label>Grupo<input id="m_grupo" value="'+esc(c.grupo)+'"></label></div>'+
     '<div><label>Estado<select id="m_activo"><option value="true" '+(c.activo!==false?'selected':'')+'>Activo</option><option value="false" '+(c.activo===false?'selected':'')+'>⏸ Suspendido</option></select></label></div>'+
     '<div class="full" style="border-top:1px solid var(--line);padding-top:10px;margin-top:5px"><b>Cobro:</b></div>'+
-    '<div><label>¿Cobra?<select id="m_cobra"><option value="true" '+(c.cobra!==false?'selected':'')+'>Sí</option><option value="false" '+(c.cobra===false?'selected':'')+'>No</option></select></label></div>'+
-    '<div><label>Tarifa ($)<input id="m_tarifa" type="number" step="0.01" value="'+(c.tarifa||'')+'"></label></div>'+
+    '<div><label>¿Cobra?<select id="m_cobra"><option value="true" '+(cobroActual.cobra?'selected':'')+'>Sí</option><option value="false" '+(!cobroActual.cobra?'selected':'')+'>No</option></select></label></div>'+
+    '<div><label>Tarifa ($)<input id="m_tarifa" type="number" step="0.01" value="'+(cobroActual.tarifa||'')+'"></label></div>'+
+    '<div><label>Inicio de esta vigencia<input id="m_cobro_desde" type="date" value="'+(cobroActual.desde||todayStr())+'"></label></div>'+
+    '<div><label>Fin de vigencia (vacío = indefinido)<input id="m_cobro_hasta" type="date" value="'+(cobroActual.hasta||'')+'"></label></div>'+
     '<div><label>Documento<select id="m_doc"><option value="factura" '+(c.doc==='factura'?'selected':'')+'>Factura</option><option value="recibo" '+(c.doc==='recibo'?'selected':'')+'>Recibo</option></select></label></div>'+
     '<div class="full" style="border-top:1px solid var(--line);padding-top:10px;margin-top:5px"><b>Obligaciones:</b>'+
       '<div class="sec-title">Mensuales</div><div class="ob-grid">'+renderObGroup(mens)+'</div>'+
@@ -1084,7 +1108,7 @@ function modalClave(index,cid){
 }
 
 function modalCobro(cid, conceptoDef, fechaSugerida){
-  var clis=activos(); var targetCli = cid ? S.clientes[cid] : null; var autoMonto = targetCli ? targetCli.tarifa : '';
+  var clis=activos(); var targetCli = cid ? S.clientes[cid] : null; var cobroVigente=targetCli?cobroInfo(targetCli,fechaSugerida||todayStr()):null; var autoMonto = cobroVigente&&cobroVigente.cobra?cobroVigente.tarifa:'';
   openModal('<h2>Cuenta por Cobrar</h2><div class="fgrid">'+
     '<div class="full"><label>Cliente<select id="mc_cli" data-f="mc_cli_sel"><option value="">-- Seleccionar --</option>'+clis.map(function(c){ return '<option value="'+c.id+'" '+(c.id===cid?'selected':'')+'>'+esc(c.nombre)+'</option>'; }).join('')+'</select></label></div>'+
     '<div class="full"><label>Concepto<input id="mc_con" value="'+esc(conceptoDef||'Honorarios profesionales')+'"></label></div>'+
@@ -1168,7 +1192,7 @@ function modalAnDist(cid, y, mNum){
   (sItemsInMonth.length?'<b>Semestrales:</b><div class="obs" style="margin:6px 0 12px">'+sItemsInMonth.map(function(o){ var isS1 = (o.m === 7 || o.k.includes('SEM1')); var targetAv = isS1 ? sAv1 : sAv2; var targetKey = isS1 ? (y + '-S1') : (y + '-S2'); return '<button class="ob '+(targetAv.done&&targetAv.done[o.k]?'done':'')+'" data-a="toggle" data-c="'+cid+'" data-k="'+targetKey+'" data-m="'+mNum+'" data-o="'+o.k+'">'+esc(o.n)+'</button>'; }).join('')+'</div>':'')+
   (aItemsInMonth.length?'<b>Anuales:</b><div class="obs" style="margin:6px 0 12px">'+aItemsInMonth.map(function(o){ return '<button class="ob '+(aAv.done&&aAv.done[o.k]?'done':'')+'" data-a="toggle" data-c="'+cid+'" data-k="'+y+'" data-m="'+mNum+'" data-o="'+o.k+'">'+esc(o.n)+'</button>'; }).join('')+'</div>':'')+
   '<hr style="border:0;border-top:1px solid var(--line);margin:12px 0"><div style="display:flex;justify-content:space-between;align-items:center">'+
-    (c.cobra !== false && CURRENT_USER.rol==='ADMIN' ? (yaExiste ? '<span class="chip ok">✓ Cuenta ya generada</span>' : '<button class="btn sm pri" data-a="crearCobroDesdeModal" data-c="'+cid+'" data-con="'+esc(conceptoAuto)+'" data-fec="'+fechaSugeridaStr+'">+ Generar cuenta por cobrar</button>') : '<span></span>')+
+    ((cobroInfo(c,fechaSugeridaStr).cobra) && CURRENT_USER.rol==='ADMIN' ? (yaExiste ? '<span class="chip ok">✓ Cuenta ya generada</span>' : '<button class="btn sm pri" data-a="crearCobroDesdeModal" data-c="'+cid+'" data-con="'+esc(conceptoAuto)+'" data-fec="'+fechaSugeridaStr+'">+ Generar cuenta por cobrar</button>') : '<span></span>')+
     '<button class="btn" data-a="close">Listo</button></div>');
 }
 
@@ -1335,7 +1359,10 @@ var ACT={
     if(av.done[d.o]) delete av.done[d.o]; else av.done[d.o]=true;
     await Store.put('avances',id,av);
     var c = S.clientes[d.c];
-    if(c && c.cobra !== false && c.tarifa > 0){
+    var mNum = d.m ? Number(d.m) : mNumFromKey(d.k);
+    var cobroFecha = ymd(new Date(UI.ay,mNum,0));
+    var cobroActual = c ? cobroInfo(c,cobroFecha) : {cobra:false,tarifa:0};
+    if(c && cobroActual.cobra && cobroActual.tarifa > 0){
       var mNum = d.m ? Number(d.m) : mNumFromKey(d.k);
       var yYear = UI.ay;
       var mItems = oblFor(c, 'M'); var mAv = avanceOf(d.c, monthKey(yYear, mNum));
@@ -1350,7 +1377,7 @@ var ACT={
         var conceptoAuto = 'Honorarios / ' + doneNames.join(', ') + ' - ' + MESES[mNum-1] + ' ' + yYear;
         if(!existeCobro(d.c, conceptoAuto)){
           var cbId = 'cb_' + uid();
-          await Store.put('cobros', cbId, {id: cbId, clienteId: d.c, concepto: conceptoAuto, monto: c.tarifa, fechaEmision: ymd(new Date(yYear, mNum, 0)), abonos: []});
+          await Store.put('cobros', cbId, {id: cbId, clienteId: d.c, concepto: conceptoAuto, monto: cobroActual.tarifa, fechaEmision: ymd(new Date(yYear, mNum, 0)), abonos: []});
           toast('⚡ Cuenta generada automáticamente');
         }
       }
@@ -1565,7 +1592,20 @@ var ACT={
   saveCliente:async function(d){
     var nombre=val('m_nombre').trim(), ruc=val('m_ruc').trim(); if(!nombre||!ruc){toast('Llena nombre y RUC');return;}
     var oblMap = {}; document.querySelectorAll('.chk-obl').forEach(function(chk){ oblMap[chk.dataset.k] = chk.checked; });
-    var c={nombre:nombre,ruc:ruc,celular:val('m_celular').trim(),tipo:val('m_tipo'),grupo:val('m_grupo').trim(),activo: val('m_activo') === 'true',cobra: val('m_cobra') === 'true',tarifa: +val('m_tarifa') || 0,cobroFreq:'M',doc: val('m_doc'),obl: oblMap};
+    var cobra=val('m_cobra')==='true', tarifa=+val('m_tarifa')||0, desde=val('m_cobro_desde'), hasta=val('m_cobro_hasta');
+    if(!desde){ desde=todayStr(); }
+    if(hasta && hasta<desde){ toast('La fecha final debe ser igual o posterior al inicio'); return; }
+    var anterior=d.id?clean(S.clientes[d.id]):null;
+    var historial=anterior&&Array.isArray(anterior.tarifaHistorial)?clean(anterior.tarifaHistorial):[];
+    var cambiado=!anterior || anterior.cobra!==cobra || +(anterior.tarifa||0)!==tarifa || anterior.cobroDesde!==desde || anterior.cobroHasta!==hasta;
+    if(cambiado){
+      var inicioAnterior=new Date(desde+'T00:00:00');
+      inicioAnterior.setDate(inicioAnterior.getDate()-1);
+      var cierreAnterior=ymd(inicioAnterior);
+      historial.forEach(function(h){ if(h.desde && (!h.hasta||h.hasta==='') && h.desde<desde) h.hasta=cierreAnterior; });
+      historial.push({desde:desde,hasta:hasta||'',cobra:cobra,tarifa:tarifa,creado:todayStr()});
+    }
+    var c={nombre:nombre,ruc:ruc,celular:val('m_celular').trim(),tipo:val('m_tipo'),grupo:val('m_grupo').trim(),activo: val('m_activo') === 'true',cobra:cobra,tarifa:tarifa,cobroDesde:desde,cobroHasta:hasta,cobroFreq:'M',doc: val('m_doc'),obl: oblMap,tarifaHistorial:historial};
     var id=d.id||('c'+ruc);
     await Store.put('clientes',id,c);
     if(CLIENTE_FICHA.id===id) renderClientProfile(id,'resumen');
@@ -1593,7 +1633,7 @@ document.addEventListener('change',function(e){
   else if(f==='fgr_cobros'){UI.fgr_cobros=t.value;render();}
   else if(f==='ordenAnual'){UI.ordenAnual=t.value;render();}
   else if(f==='srv_sel'){ var txt=$('#vk_srv_txt'); if(txt) txt.style.display = t.value==='OTRO'?'block':'none'; }
-  else if(f==='mc_cli_sel'){ var c = S.clientes[t.value]; if(c && c.tarifa){ var mon=$('#mc_mon'); if(mon) mon.value = c.tarifa; } }
+  else if(f==='mc_cli_sel'){ var c = S.clientes[t.value]; var fec=$('#mc_fec'); var info=c?cobroInfo(c,fec&&fec.value||todayStr()):null; if(info&&info.cobra){ var mon=$('#mc_mon'); if(mon) mon.value=info.tarifa; } }
 });
 
 UI.cper=defaultPeriod('M');
