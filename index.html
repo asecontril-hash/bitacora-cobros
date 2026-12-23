@@ -56,8 +56,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-ap
 .login-card{width:100%;max-width:400px;margin:0;padding:24px 26px;text-align:center;box-shadow:0 18px 48px rgba(20,50,70,.14)}
 .header-brand,.header-actions,.header-account{display:flex;align-items:center}
 .header-brand{gap:8px;min-width:0}
-.header-brand img{width:42px;height:42px}
-.header-brand h1{font-size:17px;margin:0;color:var(--pri);white-space:nowrap}
+.header-brand img{width:70px;height:48px}
 .header-actions{gap:10px}
 .header-account{gap:12px}
 .header-user{font-size:13px;font-weight:600;color:var(--mut);white-space:nowrap}
@@ -75,8 +74,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-ap
   .sidebar.open{transform:translateX(0)}
   .content{padding:15px}
   .header-brand{gap:6px}
-  .header-brand img{width:36px;height:36px}
-  .header-brand h1{font-size:15px}
+  .header-brand img{width:64px;height:44px}
   .header-actions{gap:5px}
   .header-account{gap:6px}
   .header-user{max-width:24vw;overflow:hidden;text-overflow:ellipsis;font-size:11px}
@@ -226,7 +224,7 @@ table.ym td:first-child,table.ym th:first-child{text-align:left;position:sticky;
 <body>
 
 <header class="app-header">
-  <div class="header-brand"><img class="brand-logo" src="assets/asecontril-logo.webp" alt=""><h1>ASECONTRIL</h1></div>
+  <div class="header-brand"><img class="brand-logo" src="assets/asecontril-logo.jpeg" alt="Logo ASECONTRIL"></div>
   <div class="header-actions">
     <div class="header-account" id="header-account" style="display:none">
       <span class="header-user" id="header-user"></span>
@@ -595,7 +593,7 @@ function render(){
   if(!CURRENT_USER){
     $('#sidebar').innerHTML='';
     $('#main').innerHTML='<div class="card login-card">'+
-      '<img class="brand-logo login-logo" src="assets/asecontril-logo.webp" alt="Logo ASECONTRIL">'+
+      '<img class="brand-logo login-logo" src="assets/asecontril-logo.jpeg" alt="Logo ASECONTRIL">'+
       '<h2 style="margin-bottom:4px">🔑 Iniciar Sesión</h2><p class="sm" style="margin-bottom:16px">Acceso al sistema ASECONTRIL</p>'+
       '<input type="text" id="g_user_input" placeholder="Usuario" style="width:100%;margin-bottom:10px" autocomplete="username">'+
       '<input type="password" id="g_pass_input" placeholder="Contraseña" style="width:100%;margin-bottom:14px" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')ACT.loginUser()">'+
@@ -890,8 +888,9 @@ function vCobros(){
 }
 
 function vClientes(){
-  var L=clientesList().filter(function(c){
-    return canAccessClient(c.id)&&matchesQ(c,UI.q_cli)&&
+  var disponibles=clientesList().filter(function(c){ return canAccessClient(c.id); });
+  var L=disponibles.filter(function(c){
+    return matchesQ(c,UI.q_cli)&&
       (UI.dig_cli==='todos'||digito9(c.ruc)===Number(UI.dig_cli))&&
       (UI.cat_cli==='todos'||clientObligationEnabled(c,{k:UI.cat_cli}));
   });
@@ -911,6 +910,7 @@ function vClientes(){
         (isAdmin ? '<button class="btn sm" data-a="editCliente" data-id="'+c.id+'">Editar</button> <button class="btn sm '+(isAct?'danger':'pri')+'" data-a="toggleSuspend" data-id="'+c.id+'">'+(isAct?'⏸ Suspender':'▶ Activar')+'</button>' : '')+
         '</td></tr>';
     }).join('')+'</tbody></table></div>':'<div class="empty">No hay clientes que coincidan con los filtros.</div>')+
+    '<div class="sm" style="text-align:right;margin-top:10px">Clientes mostrados: <b>'+L.length+'</b> de <b>'+disponibles.length+'</b></div>'+
   '</div>';
 }
 
