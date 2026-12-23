@@ -107,6 +107,8 @@ button.btn.sm{padding:4px 9px;font-size:13px}
 button.btn.danger{color:var(--bad)}
 button.btn.info{background:var(--info-soft);color:var(--info);border-color:transparent}
 button.btn:disabled{opacity:.5;cursor:default}
+.client-link{appearance:none;background:none;border:0;color:var(--pri);font:inherit;font-weight:600;padding:0;text-align:left;cursor:pointer}
+.client-link:hover{color:var(--info);text-decoration:underline}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:var(--card);color:var(--mut);padding:8px 12px;font:inherit;font-weight:600;cursor:pointer}
 .seg button.on{background:var(--pri);color:var(--pri-ink)}
@@ -398,6 +400,11 @@ function catalogoClienteSelect(){
     getOblList().map(function(o){return '<option value="'+esc(o.k)+'" '+(UI.cat_cli===o.k?'selected':'')+'>'+esc(o.n)+'</option>';}).join('')+'</select>';
 }
 function searchInput(fieldKey, valStr){ return '<input type="text" id="src_'+fieldKey+'" placeholder="🔍 Buscar cliente, RUC o celular…" value="'+esc(valStr)+'" data-f="'+fieldKey+'" style="min-width:200px">'; }
+function clientNameLink(c,id){
+  var name=esc(c&&c.nombre||'Cliente');
+  if(!c||!S.clientes[id]||!canAccessClient(id)) return name;
+  return '<button type="button" class="client-link" data-a="openClientProfile" data-id="'+esc(id)+'" aria-label="Abrir ficha de '+name+'">'+name+'</button>';
+}
 function canAccessClient(clienteId){
   if(!CURRENT_USER) return false;
   if(CURRENT_USER.rol==='ADMIN') return true;
@@ -642,7 +649,7 @@ function vPanel(){
         list.map(function(r){
           var pct = r.total > 0 ? Math.round((r.done/r.total)*100) : 0;
           return '<div class="acc-row">'+
-            '<div style="flex:1;min-width:200px"><b>'+esc(r.c.nombre)+'</b> <span class="sm">('+esc(r.c.ruc)+')</span></div>'+
+            '<div style="flex:1;min-width:200px"><b>'+clientNameLink(r.c,r.c.id)+'</b> <span class="sm">('+esc(r.c.ruc)+')</span></div>'+
             '<div style="min-width:150px">'+dueChip(r)+'</div>'+
             '<div style="flex:1;min-width:150px;display:flex;align-items:center;gap:8px">'+
               '<div class="progress-bar"><div class="progress-fill" style="width:'+pct+'%;background:'+color+'"></div></div>'+
@@ -700,7 +707,7 @@ function vControl(){
       '<thead><tr><th>Cliente</th><th>Vencimiento</th><th>Obligaciones ('+TIPOLBL[t]+')</th></tr></thead>'+
       '<tbody>'+list.map(function(r){
         return '<tr>'+
-          '<td><div class="nm">'+esc(r.c.nombre)+'</div><div class="sm">'+esc(r.c.ruc)+'</div></td>'+
+          '<td><div class="nm">'+clientNameLink(r.c,r.c.id)+'</div><div class="sm">'+esc(r.c.ruc)+'</div></td>'+
           '<td>'+(r.total > 0 ? dueChip(r) : '<span class="chip mut">Sin obligaciones</span>')+'</td>'+
           '<td>'+
             (r.total > 0 ?
@@ -783,7 +790,7 @@ function vAnual(){
       '<thead><tr><th>Cliente</th><th>9.º Díg.</th>'+MESES.map(function(m){ return '<th>'+m.slice(0,3)+'</th>'; }).join('')+'<th>% Cumplido</th></tr></thead>'+
       '<tbody>'+rows.map(function(r){
         return '<tr>'+
-          '<td><div class="nm">'+esc(r.c.nombre)+'</div></td>'+
+          '<td><div class="nm">'+clientNameLink(r.c,r.c.id)+'</div></td>'+
           '<td><span class="chip info">'+r.ruc9+'</span></td>'+
           r.cells.map(function(x,idx){
             if(x.s==='na')return '<td><span class="cl na">–</span></td>';
@@ -855,7 +862,7 @@ function vCobros(){
       var anticipoDisponibleCliente=totalAnticiposCliente(group.cid);
       return '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:12px;background:var(--card)">'+
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;border-bottom:1px solid var(--line);padding-bottom:8px">'+
-          '<div><b style="font-size:16px">'+esc(group.cliente.nombre)+'</b> <span class="sm">('+esc(group.cliente.ruc||'S/N')+' · '+celTxt+')</span></div>'+
+          '<div><b style="font-size:16px">'+clientNameLink(group.cliente,group.cid)+'</b> <span class="sm">('+esc(group.cliente.ruc||'S/N')+' · '+celTxt+')</span></div>'+
           '<div><span class="chip '+(group.totalSaldo>0?'warn':'ok')+'">Saldo Total: '+money(group.totalSaldo)+'</span> <span class="chip info">Anticipo disponible: '+money(anticipoDisponibleCliente)+'</span> '+
             (anticipoDisponibleCliente>0 ? '<button class="btn sm" data-a="aplicarAnticipo" data-cid="'+group.cid+'">↘ Aplicar anticipo</button> ' : '')+
             (group.totalSaldo>0 ? '<button class="btn sm pri" data-a="cobroMultiple" data-cid="'+group.cid+'">💳 Cobro Múltiple</button> <button class="btn sm info" data-a="modalNotifCobro" data-cid="'+group.cid+'">📱 WhatsApp</button> <button class="btn sm" data-a="imprimirEstadoCuenta" data-cid="'+group.cid+'">🖨️ PDF</button>' : '')+
@@ -875,7 +882,7 @@ function vCobros(){
       '<thead><tr><th>N.° Recibo</th><th>Fecha</th><th>Cliente</th><th>Método</th><th>Referencia</th><th>Monto</th><th>Acciones</th></tr></thead>'+
       '<tbody>'+recsList.map(function(r){
         var c = S.clientes[r.clienteId] || {nombre:'Cliente'};
-        return '<tr><td><b>N.° '+r.id.slice(-6).toUpperCase()+'</b></td><td>'+fmtDate(r.fecha)+'</td><td>'+esc(c.nombre)+'</td><td><span class="chip info">'+esc(r.metodoPago||'Efectivo')+'</span></td><td>'+esc(r.referencia||'N/A')+'</td><td><b>'+money(r.montoTotal)+'</b></td><td><button class="btn sm pri" data-a="imprimirReciboMult" data-rid="'+r.id+'">🖨️ Imprimir</button></td></tr>';
+        return '<tr><td><b>N.° '+r.id.slice(-6).toUpperCase()+'</b></td><td>'+fmtDate(r.fecha)+'</td><td>'+clientNameLink(c,r.clienteId)+'</td><td><span class="chip info">'+esc(r.metodoPago||'Efectivo')+'</span></td><td>'+esc(r.referencia||'N/A')+'</td><td><b>'+money(r.montoTotal)+'</b></td><td><button class="btn sm pri" data-a="imprimirReciboMult" data-rid="'+r.id+'">🖨️ Imprimir</button></td></tr>';
       }).join('')+'</tbody></table></div></div>' : '<div class="card"><b>📑 Historial de Recibos</b><div class="empty">Todavía no hay recibos registrados.</div></div>')+
   (antsList.length ? '<div class="card" style="margin-top:14px"><b>💵 Anticipos de Clientes</b><div class="tablewrap"><table style="margin-top:8px;font-size:13px">'+
       '<thead><tr><th>Fecha</th><th>Cliente</th><th>Monto</th><th>Aplicado</th><th>Disponible</th><th>Estado</th><th>Método</th><th>Referencia</th><th>Acciones</th></tr></thead>'+
@@ -883,7 +890,7 @@ function vCobros(){
         var c=S.clientes[a.clienteId]||{nombre:'Cliente'};
         var disponible=anticipoDisponible(a);
         var aplicado=Math.max(0,(+a.monto||0)-disponible);
-        return '<tr><td>'+fmtDate(a.fecha)+'</td><td>'+esc(c.nombre)+'</td><td><b>'+money(a.monto)+'</b></td><td>'+money(aplicado)+'</td><td><b style="color:'+ (disponible>0?'var(--info)':'var(--mut)')+'">'+money(a.anulado?0:disponible)+'</b></td><td>'+ (a.anulado?'Anulado':disponible>0?(aplicado>0?'Aplicado parcialmente':'Disponible'):'Aplicado') +'</td><td>'+esc(a.metodo||'Efectivo')+'</td><td>'+esc(a.referencia||'N/A')+'</td><td>'+(!a.anulado&&a.aplicaciones&&a.aplicaciones.length==0?'<button class="btn sm danger" data-a="anularAnticipo" data-id="'+a.id+'">Anular</button>':(a.anulado?'': '<button class="btn sm danger" data-a="anularAnticipo" data-id="'+a.id+'">Anular</button>'))+'</td></tr>';
+        return '<tr><td>'+fmtDate(a.fecha)+'</td><td>'+clientNameLink(c,a.clienteId)+'</td><td><b>'+money(a.monto)+'</b></td><td>'+money(aplicado)+'</td><td><b style="color:'+ (disponible>0?'var(--info)':'var(--mut)')+'">'+money(a.anulado?0:disponible)+'</b></td><td>'+ (a.anulado?'Anulado':disponible>0?(aplicado>0?'Aplicado parcialmente':'Disponible'):'Aplicado') +'</td><td>'+esc(a.metodo||'Efectivo')+'</td><td>'+esc(a.referencia||'N/A')+'</td><td>'+(!a.anulado&&a.aplicaciones&&a.aplicaciones.length==0?'<button class="btn sm danger" data-a="anularAnticipo" data-id="'+a.id+'">Anular</button>':(a.anulado?'': '<button class="btn sm danger" data-a="anularAnticipo" data-id="'+a.id+'">Anular</button>'))+'</td></tr>';
       }).join('')+'</tbody></table></div></div>' : '<div class="card"><b>💵 Anticipos de Clientes</b><div class="empty">Todavía no hay anticipos registrados.</div></div>'):'');
 }
 
@@ -903,7 +910,7 @@ function vClientes(){
     '<tbody>'+L.map(function(c){
       var isAct = c.activo !== false;
       var cobroActual=cobroInfo(c,todayStr());
-      return '<tr><td><div class="nm">'+esc(c.nombre)+'</div>'+tagsCli(c)+'</td><td>'+esc(c.ruc)+'</td><td><b>'+(esc(c.celular)||'—')+'</b></td><td>'+esc(c.tipo)+'</td>'+
+      return '<tr><td><div class="nm">'+clientNameLink(c,c.id)+'</div>'+tagsCli(c)+'</td><td>'+esc(c.ruc)+'</td><td><b>'+(esc(c.celular)||'—')+'</b></td><td>'+esc(c.tipo)+'</td>'+
         '<td><b>'+(!cobroActual.cobra?'No aplica':money(cobroActual.tarifa||0))+'</b></td>'+
         '<td>'+(isAct ? '<span class="chip ok">Activo</span>' : '<span class="chip warn">⏸ Suspendido</span>')+'</td>'+
         '<td><button class="btn sm pri" data-a="openClientProfile" data-id="'+c.id+'">Ficha</button> '+
@@ -968,7 +975,7 @@ function renderClientProfile(id,tab){
           return '<article class="vault-credential">'+
             '<div class="vault-credential-head"><span class="chip info">'+esc(item.servicio||'Servicio')+'</span>'+(isAdmin?'<div class="vault-actions"><button class="btn sm" data-a="editClave" data-i="'+idx+'">✏️</button><button class="btn sm danger" data-a="delClave" data-i="'+idx+'">🗑️</button></div>':'')+'</div>'+
             '<div class="vault-field">Usuario<strong>'+esc(item.usuario)+'</strong></div>'+
-            '<div class="vault-field">Clave del sitio<div class="vault-secret"><input type="password" value="'+esc(item.clave)+'" readonly id="vp_'+idx+'"><button class="btn sm" data-a="showPass" data-i="'+idx+'">👁</button></div></div>'+
+            '<div class="vault-field">Clave del sitio<div class="vault-secret"><input type="password" value="'+esc(item.clave)+'" readonly id="vp_'+idx+'"><button class="btn sm" data-a="showPass" data-i="'+idx+'">👁</button><button class="btn sm" data-a="copyPass" data-i="'+idx+'" aria-label="Copiar clave">📋 Copiar</button></div></div>'+
             '</article>';
         }).join('')+'</div>':'<div class="empty">Este cliente todavía no tiene claves guardadas.</div>');
     }
@@ -990,7 +997,7 @@ function vGrupos(){
   var L=activos(); var grp={};
   L.forEach(function(c){ if(c.grupo) (grp[c.grupo]=grp[c.grupo]||[]).push(c); });
   return '<div class="card"><b>🏢 Grupos de empresas</b>'+
-    (Object.keys(grp).length?Object.entries(grp).map(function(pair){ return '<div style="margin-top:10px"><b>'+esc(pair[0])+'</b> ('+pair[1].length+' empresas)'+pair[1].map(function(c){ return '<div class="sm">• '+esc(c.nombre)+'</div>'; }).join('')+'</div>'; }).join(''):'<div class="empty">No hay grupos.</div>')+'</div>';
+    (Object.keys(grp).length?Object.entries(grp).map(function(pair){ return '<div style="margin-top:10px"><b>'+esc(pair[0])+'</b> ('+pair[1].length+' empresas)'+pair[1].map(function(c){ return '<div class="sm">• '+clientNameLink(c,c.id)+'</div>'; }).join('')+'</div>'; }).join(''):'<div class="empty">No hay grupos.</div>')+'</div>';
 }
 
 /* VISTA DE GESTIÓN DE USUARIOS Y ROLES */
@@ -1058,7 +1065,7 @@ function modalNotifCobro(cid){
   if (cleanNum.length === 9 && cleanNum.startsWith('9')) cleanNum = '593' + cleanNum;
   else if (cleanNum.length === 10 && cleanNum.startsWith('09')) cleanNum = '593' + cleanNum.slice(1);
   var wspUrl = cleanNum ? 'https://wa.me/' + cleanNum + '?text=' + encodeURIComponent(msg) : '';
-  openModal('<h2>📱 Enviar WhatsApp</h2><p class="sm">Cliente: <b>'+esc(c.nombre)+'</b></p>'+
+  openModal('<h2>📱 Enviar WhatsApp</h2><p class="sm">Cliente: <b>'+clientNameLink(c,cid)+'</b></p>'+
   '<textarea id="txt_notif_wsp" style="height:220px;font-family:monospace;font-size:13px">'+esc(msg)+'</textarea>'+
   '<div class="actions"><button class="btn" data-a="close">Cerrar</button><button class="btn pri" data-a="copiarWspMsg">📋 Copiar</button>'+
     (wspUrl ? '<a href="'+wspUrl+'" target="_blank" class="btn pri" style="text-decoration:none;background:var(--ok)">📲 Abrir WhatsApp</a>' : '')+'</div>');
@@ -1150,7 +1157,7 @@ function modalAplicarAnticipo(cid){
   var pends=cobrosList().filter(function(x){return x.clienteId===cid&&!x.anulado&&cobroCalc(x).saldo>0;}).sort(function(a,b){return String(a.fechaEmision||'').localeCompare(String(b.fechaEmision||''));});
   if(!totalDisponible){toast('El cliente no tiene anticipos disponibles');return;}
   if(!pends.length){toast('No hay cuentas pendientes para aplicar el anticipo');return;}
-  openModal('<h2>Aplicar Anticipo · '+esc(c.nombre)+'</h2><p>Disponible: <b>'+money(totalDisponible)+'</b></p>'+
+  openModal('<h2>Aplicar Anticipo · '+clientNameLink(c,cid)+'</h2><p>Disponible: <b>'+money(totalDisponible)+'</b></p>'+
   '<div class="tablewrap"><table style="font-size:13px"><thead><tr><th>Sel.</th><th>Emisión</th><th>Concepto</th><th>Saldo</th></tr></thead><tbody>'+
     pends.map(function(item){var calc=cobroCalc(item);return '<tr><td><input type="checkbox" class="chk-aplicar-anticipo" data-id="'+item.id+'" data-saldo="'+calc.saldo+'" checked></td><td>'+fmtDate(item.fechaEmision)+'</td><td>'+esc(item.concepto)+'</td><td><b>'+money(calc.saldo)+'</b></td></tr>';}).join('')+
   '</tbody></table></div><div class="fgrid" style="margin-top:12px">'+
@@ -1161,7 +1168,7 @@ function modalAplicarAnticipo(cid){
 
 function modalAbono(id){
   var x = S.cobros[id]; if(!x) return; var c = S.clientes[x.clienteId]||{nombre:'Cliente'}; var calc = cobroCalc(x);
-  openModal('<h2>Registrar Pago</h2><p><b>Cliente:</b> '+esc(c.nombre)+'<br><b>Concepto:</b> '+esc(x.concepto)+'<br><b>Saldo:</b> <span style="color:var(--bad)">'+money(calc.saldo)+'</span></p>'+
+  openModal('<h2>Registrar Pago</h2><p><b>Cliente:</b> '+clientNameLink(c,x.clienteId)+'<br><b>Concepto:</b> '+esc(x.concepto)+'<br><b>Saldo:</b> <span style="color:var(--bad)">'+money(calc.saldo)+'</span></p>'+
   '<div class="fgrid">'+
     '<div><label>Monto ($)<input id="ma_monto" type="number" step="0.01" value="'+calc.saldo+'"></label></div>'+
     '<div><label>Fecha<input id="ma_fec" type="date" value="'+todayStr()+'"></label></div>'+
@@ -1175,7 +1182,7 @@ function modalCobroMultiple(cid){
   var c = S.clientes[cid] || {nombre: 'Cliente'};
   var pends = cobrosList().filter(function(x){ return x.clienteId === cid && !x.anulado && cobroCalc(x).saldo > 0; });
   if(!pends.length){ toast('No hay cuentas pendientes'); return; }
-  openModal('<h2>Cobro Múltiple · '+esc(c.nombre)+'</h2><p class="sm">Selecciona las cuentas a incluir:</p>'+
+  openModal('<h2>Cobro Múltiple · '+clientNameLink(c,cid)+'</h2><p class="sm">Selecciona las cuentas a incluir:</p>'+
   '<div class="tablewrap"><table style="font-size:13px"><thead><tr><th>Sel.</th><th>Emisión</th><th>Concepto</th><th>Saldo</th></tr></thead><tbody>'+
     pends.map(function(item){ var calc = cobroCalc(item); return '<tr><td><input type="checkbox" class="chk-cobro-mult" data-id="'+item.id+'" data-saldo="'+calc.saldo+'" data-concepto="'+esc(item.concepto)+'" checked onchange="ACT.calcMultTotal()"></td><td>'+fmtDate(item.fechaEmision)+'</td><td>'+esc(item.concepto)+'</td><td><b>'+money(calc.saldo)+'</b></td></tr>'; }).join('')+
   '</tbody></table></div>'+
@@ -1202,7 +1209,7 @@ function modalAnDist(cid, y, mNum){
   var conceptoAuto = 'Honorarios / ' + (doneNames.length ? doneNames.join(', ') : 'Servicios') + ' - ' + MESES[mNum-1] + ' ' + y;
   var ultimoDiaMes = new Date(y, mNum, 0); var fechaSugeridaStr = ymd(ultimoDiaMes);
   var yaExiste = existeCobro(cid, conceptoAuto);
-  openModal('<h2>'+esc(c.nombre)+' · '+MESES[mNum-1]+' '+y+'</h2>'+
+  openModal('<h2>'+clientNameLink(c,cid)+' · '+MESES[mNum-1]+' '+y+'</h2>'+
   (mItems.length?'<b>Mensuales:</b><div class="obs" style="margin:6px 0 12px">'+mItems.map(function(o){ return '<button class="ob '+(mAv.done&&mAv.done[o.k]?'done':'')+'" data-a="toggle" data-c="'+cid+'" data-k="'+mKey+'" data-m="'+mNum+'" data-o="'+o.k+'">'+esc(o.n)+'</button>'; }).join('')+'</div>':'')+
   (sItemsInMonth.length?'<b>Semestrales:</b><div class="obs" style="margin:6px 0 12px">'+sItemsInMonth.map(function(o){ var isS1 = (o.m === 7 || o.k.includes('SEM1')); var targetAv = isS1 ? sAv1 : sAv2; var targetKey = isS1 ? (y + '-S1') : (y + '-S2'); return '<button class="ob '+(targetAv.done&&targetAv.done[o.k]?'done':'')+'" data-a="toggle" data-c="'+cid+'" data-k="'+targetKey+'" data-m="'+mNum+'" data-o="'+o.k+'">'+esc(o.n)+'</button>'; }).join('')+'</div>':'')+
   (aItemsInMonth.length?'<b>Anuales:</b><div class="obs" style="margin:6px 0 12px">'+aItemsInMonth.map(function(o){ return '<button class="ob '+(aAv.done&&aAv.done[o.k]?'done':'')+'" data-a="toggle" data-c="'+cid+'" data-k="'+y+'" data-m="'+mNum+'" data-o="'+o.k+'">'+esc(o.n)+'</button>'; }).join('')+'</div>':'')+
@@ -1325,6 +1332,20 @@ var ACT={
   closeClientProfile:function(){ CLIENTE_FICHA.id=''; VAULT.key=null; VAULT.data=[]; closeModal(); },
   lockClientVault:function(){ VAULT.key=null; VAULT.data=[]; renderClientProfile(CLIENTE_FICHA.id,'claves'); toast('Bóveda bloqueada'); },
   cancelCredential:function(d){ renderClientProfile(d.id,'claves'); },
+  copyPass:function(d){
+    var input=$('#vp_'+d.i); if(!input) return;
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(input.value).then(function(){toast('Clave copiada');},function(error){
+        console.error('Error al copiar la clave:',error);
+        toast('No se pudo copiar la clave');
+      });
+      return;
+    }
+    input.focus(); input.select();
+    var copied=document.execCommand('copy');
+    input.setSelectionRange(input.value.length,input.value.length);
+    toast(copied?'Clave copiada':'No se pudo copiar la clave');
+  },
   saveClientObligations:async function(d){
     var c=S.clientes[d.id]; if(!c) return;
     var selected={}; document.querySelectorAll('.client-obligation').forEach(function(input){selected[input.dataset.k]=input.checked;});
