@@ -273,7 +273,7 @@ var CURRENT_USER = null;
 var S={boveda:{},clientes:{},cobros:{},recibos:{},anticipos:{},avances:{},config:{},catObl:{},usuarios:{},ready:false,kind:'…'};
 var loaded={};
 var now=new Date();
-var UI={ ay:new Date().getFullYear(), tab:'panel', ctype:'M', cper:null, q_cli:'', q_ctrl:'', q_anual:'', fgr:'todos', ordenAnual:'alfabetico', q_cobros:'', fgr_cobros:'todos', fcobros:'pendientes' };
+var UI={ ay:new Date().getFullYear(), tab:'panel', ctype:'M', cper:null, q_cli:'', q_ctrl:'', q_anual:'', fgr:'todos', ordenAnual:'alfabetico', dig_cli:'todos', dig_anual:'todos', cat_cli:'todos', q_cobros:'', fgr_cobros:'todos', fcobros:'pendientes', cobrosVista:'pendientes' };
 var CLIENTE_FICHA={id:'',tab:'resumen'};
 
 function getOblList(){
@@ -390,6 +390,14 @@ function grpSelect(){
 function grpSelectCobros(){
   return '<select data-f="fgr_cobros"><option value="todos">Todos los grupos</option><option value="__sin" '+(UI.fgr_cobros==='__sin'?'selected':'')+'>Sin grupo</option>'+
     gruposList().map(function(g){ return '<option value="'+esc(g)+'" '+(UI.fgr_cobros===g?'selected':'')+'>🏢 '+esc(g)+'</option>'; }).join('')+'</select>';
+}
+function digitoSelect(fieldKey,value){
+  return '<select data-f="'+fieldKey+'" aria-label="Filtrar por noveno dígito"><option value="todos" '+(value==='todos'?'selected':'')+'>Todos los dígitos</option>'+
+    [0,1,2,3,4,5,6,7,8,9].map(function(d){return '<option value="'+d+'" '+(String(value)===String(d)?'selected':'')+'>'+d+'</option>';}).join('')+'</select>';
+}
+function catalogoClienteSelect(){
+  return '<select data-f="cat_cli" aria-label="Filtrar por obligación del catálogo"><option value="todos" '+(UI.cat_cli==='todos'?'selected':'')+'>Todas las obligaciones</option>'+
+    getOblList().map(function(o){return '<option value="'+esc(o.k)+'" '+(UI.cat_cli===o.k?'selected':'')+'>'+esc(o.n)+'</option>';}).join('')+'</select>';
 }
 function searchInput(fieldKey, valStr){ return '<input type="text" id="src_'+fieldKey+'" placeholder="🔍 Buscar cliente, RUC o celular…" value="'+esc(valStr)+'" data-f="'+fieldKey+'" style="min-width:200px">'; }
 function canAccessClient(clienteId){
@@ -741,7 +749,7 @@ function cellInfoAnual(c, y, mNum) {
 
 function vAnual(){
   var y = UI.ay < 2026 ? 2026 : UI.ay;
-  var rows=activos().filter(function(c){ return inGrp(c)&&matchesQ(c, UI.q_anual); }).map(function(c){
+  var rows=activos().filter(function(c){ return inGrp(c)&&matchesQ(c, UI.q_anual)&&(UI.dig_anual==='todos'||digito9(c.ruc)===Number(UI.dig_anual)); }).map(function(c){
     var cells=[]; for(var m=1;m<=12;m++) cells.push(cellInfoAnual(c,y,m));
     var act=cells.filter(function(x){ return x.s!=='na'; });
     var doneCells = act.filter(function(x){return x.s==='ok';}).length;
@@ -769,7 +777,7 @@ function vAnual(){
       '<option value="ruc" '+(ord==='ruc'?'selected':'')+'>Orden por 9.º dígito RUC</option>'+
       '<option value="pendientes" '+(ord==='pendientes'?'selected':'')+'>Orden por Pendientes</option>'+
     '</select>'+
-    grpSelect()+ searchInput('q_anual', UI.q_anual)+
+    digitoSelect('dig_anual',UI.dig_anual)+grpSelect()+ searchInput('q_anual', UI.q_anual)+
   '</div>'+
   '<div class="card">'+
     '<div class="sm" style="margin-bottom:8px"><span class="cl ok">✓</span> cumplido · <span class="cl bad">vencido</span> · <span class="cl pend">·</span> pendiente.</div>'+
@@ -833,13 +841,16 @@ function vCobros(){
     '<button class="btn pri" data-a="nuevoCobro">+ Crear Cuenta por Cobrar</button>'+
     '<button class="btn" data-a="nuevoAnticipo">💵 Registrar Anticipo</button>'+
     '<div class="seg">'+
-      '<button class="'+(UI.fcobros==='pendientes'?'on':'')+'" data-a="fcobros" data-k="pendientes">Pendientes</button>'+
-      '<button class="'+(UI.fcobros==='todas'?'on':'')+'" data-a="fcobros" data-k="todas">Todas / Revisión</button>'+
+      '<button class="'+(UI.cobrosVista==='pendientes'?'on':'')+'" data-a="cobrosVista" data-k="pendientes">Cuentas pendientes</button>'+
+      '<button class="'+(UI.cobrosVista==='historial'?'on':'')+'" data-a="cobrosVista" data-k="historial">Historial de pagos y anticipos</button>'+
     '</div>'+
-    grpSelectCobros()+
-    searchInput('q_cobros', UI.q_cobros)+
+    (UI.cobrosVista==='pendientes'?
+      '<div class="seg">'+
+        '<button class="'+(UI.fcobros==='pendientes'?'on':'')+'" data-a="fcobros" data-k="pendientes">Pendientes</button>'+
+        '<button class="'+(UI.fcobros==='todas'?'on':'')+'" data-a="fcobros" data-k="todas">Todas / Revisión</button>'+
+      '</div>'+grpSelectCobros()+searchInput('q_cobros', UI.q_cobros):'')+
   '</div>'+
-  '<div class="card">'+
+  (UI.cobrosVista==='pendientes'?'<div class="card">'+
     '<b>📌 Cuentas por Cobrar por Cliente</b>'+
     (clientesArray.length ? clientesArray.map(function(group){
       var celTxt = group.cliente.celular ? '📱 ' + esc(group.cliente.celular) : '<span style="color:var(--bad)">Sin celular</span>';
@@ -861,13 +872,13 @@ function vCobros(){
                 ' <button class="btn sm danger" data-a="eliminarCobroIndividual" data-id="'+item.x.id+'">🗑️</button></td></tr>';
           }).join('')+'</tbody></table></div></div>';
     }).join('') : '<div class="empty">No hay cuentas por cobrar que coincidan.</div>')+
-  '</div>'+
-  (recsList.length ? '<div class="card" style="margin-top:14px"><b>📑 Historial de Recibos</b><div class="tablewrap"><table style="margin-top:8px;font-size:13px">'+
+  '</div>':'')+
+  (UI.cobrosVista==='historial'?(recsList.length ? '<div class="card" style="margin-top:14px"><b>📑 Historial de Recibos</b><div class="tablewrap"><table style="margin-top:8px;font-size:13px">'+
       '<thead><tr><th>N.° Recibo</th><th>Fecha</th><th>Cliente</th><th>Método</th><th>Referencia</th><th>Monto</th><th>Acciones</th></tr></thead>'+
       '<tbody>'+recsList.map(function(r){
         var c = S.clientes[r.clienteId] || {nombre:'Cliente'};
         return '<tr><td><b>N.° '+r.id.slice(-6).toUpperCase()+'</b></td><td>'+fmtDate(r.fecha)+'</td><td>'+esc(c.nombre)+'</td><td><span class="chip info">'+esc(r.metodoPago||'Efectivo')+'</span></td><td>'+esc(r.referencia||'N/A')+'</td><td><b>'+money(r.montoTotal)+'</b></td><td><button class="btn sm pri" data-a="imprimirReciboMult" data-rid="'+r.id+'">🖨️ Imprimir</button></td></tr>';
-      }).join('')+'</tbody></table></div></div>' : '')+
+      }).join('')+'</tbody></table></div></div>' : '<div class="card"><b>📑 Historial de Recibos</b><div class="empty">Todavía no hay recibos registrados.</div></div>')+
   (antsList.length ? '<div class="card" style="margin-top:14px"><b>💵 Anticipos de Clientes</b><div class="tablewrap"><table style="margin-top:8px;font-size:13px">'+
       '<thead><tr><th>Fecha</th><th>Cliente</th><th>Monto</th><th>Aplicado</th><th>Disponible</th><th>Estado</th><th>Método</th><th>Referencia</th><th>Acciones</th></tr></thead>'+
       '<tbody>'+antsList.map(function(a){
@@ -875,13 +886,17 @@ function vCobros(){
         var disponible=anticipoDisponible(a);
         var aplicado=Math.max(0,(+a.monto||0)-disponible);
         return '<tr><td>'+fmtDate(a.fecha)+'</td><td>'+esc(c.nombre)+'</td><td><b>'+money(a.monto)+'</b></td><td>'+money(aplicado)+'</td><td><b style="color:'+ (disponible>0?'var(--info)':'var(--mut)')+'">'+money(a.anulado?0:disponible)+'</b></td><td>'+ (a.anulado?'Anulado':disponible>0?(aplicado>0?'Aplicado parcialmente':'Disponible'):'Aplicado') +'</td><td>'+esc(a.metodo||'Efectivo')+'</td><td>'+esc(a.referencia||'N/A')+'</td><td>'+(!a.anulado&&a.aplicaciones&&a.aplicaciones.length==0?'<button class="btn sm danger" data-a="anularAnticipo" data-id="'+a.id+'">Anular</button>':(a.anulado?'': '<button class="btn sm danger" data-a="anularAnticipo" data-id="'+a.id+'">Anular</button>'))+'</td></tr>';
-      }).join('')+'</tbody></table></div></div>' : '');
+      }).join('')+'</tbody></table></div></div>' : '<div class="card"><b>💵 Anticipos de Clientes</b><div class="empty">Todavía no hay anticipos registrados.</div></div>'):'');
 }
 
 function vClientes(){
-  var L=clientesList().filter(function(c){ return canAccessClient(c.id) && matchesQ(c, UI.q_cli); });
+  var L=clientesList().filter(function(c){
+    return canAccessClient(c.id)&&matchesQ(c,UI.q_cli)&&
+      (UI.dig_cli==='todos'||digito9(c.ruc)===Number(UI.dig_cli))&&
+      (UI.cat_cli==='todos'||clientObligationEnabled(c,{k:UI.cat_cli}));
+  });
   var isAdmin = CURRENT_USER.rol === 'ADMIN';
-  return '<div class="bar">'+(isAdmin?'<button class="btn pri" data-a="nuevoCliente">+ Nuevo cliente</button><button class="btn danger" data-a="clearClientObligations">⏸ Dejar todos sin obligaciones</button>':'')+ searchInput('q_cli', UI.q_cli)+'</div>'+
+  return '<div class="bar">'+(isAdmin?'<button class="btn pri" data-a="nuevoCliente">+ Nuevo cliente</button><button class="btn danger" data-a="clearClientObligations">⏸ Dejar todos sin obligaciones</button>':'')+ digitoSelect('dig_cli',UI.dig_cli)+catalogoClienteSelect()+searchInput('q_cli', UI.q_cli)+'</div>'+
   '<p class="sm">Abre la ficha de cada cliente para revisar sus datos, obligaciones y claves.</p>'+
   '<div class="card">'+
   (L.length?'<div class="tablewrap"><table>'+
@@ -895,7 +910,7 @@ function vClientes(){
         '<td><button class="btn sm pri" data-a="openClientProfile" data-id="'+c.id+'">Ficha</button> '+
         (isAdmin ? '<button class="btn sm" data-a="editCliente" data-id="'+c.id+'">Editar</button> <button class="btn sm '+(isAct?'danger':'pri')+'" data-a="toggleSuspend" data-id="'+c.id+'">'+(isAct?'⏸ Suspender':'▶ Activar')+'</button>' : '')+
         '</td></tr>';
-    }).join('')+'</tbody></table></div>':'<div class="empty">Aún no hay clientes.</div>')+
+    }).join('')+'</tbody></table></div>':'<div class="empty">No hay clientes que coincidan con los filtros.</div>')+
   '</div>';
 }
 
@@ -1257,6 +1272,7 @@ function imprimirReciboMultiple(rid){
 var ACT={
   tab:function(d){UI.tab=d.k; render(); document.querySelector('.sidebar').classList.remove('open'); document.querySelector('.overlay').classList.remove('open');},
   fcobros:function(d){UI.fcobros=d.k==='todas'?'todas':'pendientes'; render();},
+  cobrosVista:function(d){UI.cobrosVista=d.k==='historial'?'historial':'pendientes'; render();},
   ctype:function(d){UI.ctype=d.k; UI.cper=defaultPeriod(d.k); render();},
   ayShift:function(d){UI.ay+=+d.dir; render();},
   loginUser:function(){
@@ -1632,6 +1648,7 @@ document.addEventListener('change',function(e){
   else if(f==='fgr'){UI.fgr=t.value;render();}
   else if(f==='fgr_cobros'){UI.fgr_cobros=t.value;render();}
   else if(f==='ordenAnual'){UI.ordenAnual=t.value;render();}
+  else if(f==='dig_cli'||f==='dig_anual'||f==='cat_cli'){UI[f]=t.value;render();}
   else if(f==='srv_sel'){ var txt=$('#vk_srv_txt'); if(txt) txt.style.display = t.value==='OTRO'?'block':'none'; }
   else if(f==='mc_cli_sel'){ var c = S.clientes[t.value]; var fec=$('#mc_fec'); var info=c?cobroInfo(c,fec&&fec.value||todayStr()):null; if(info&&info.cobra){ var mon=$('#mc_mon'); if(mon) mon.value=info.tarifa; } }
 });
